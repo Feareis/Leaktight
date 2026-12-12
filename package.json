@@ -1,0 +1,22 @@
+{
+  "name": "leaktight",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Scanner de sécurité pour les apps codées par IA : secrets exposés, tables Supabase lisibles, fichiers sensibles publics.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "scan": "node src/cli.ts",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc",
+    "lint": "biome check --error-on-warnings .",
+    "check": "npm run typecheck && npm run lint && npm test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  }
+}
