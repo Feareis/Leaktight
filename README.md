@@ -1,0 +1,37 @@
+# Leaktight
+
+Scanner de sécurité pour les apps codées avec l'IA (Lovable, Bolt, Cursor, Claude…). Il cherche les erreurs qui font fuiter des données et les explique en français, avec le correctif.
+
+> Ne scanne que des apps qui t'appartiennent ou que tu as l'autorisation de tester.
+
+## Utilisation
+
+Node 24 ou plus (le TypeScript est exécuté directement par Node).
+
+```sh
+npm install
+npm run scan -- https://ton-app.com
+```
+
+Code de sortie : `2` si une faille critique ou élevée est trouvée (utilisable en CI), `1` si le scan est incomplet, `0` sinon.
+
+## Ce qui est vérifié
+
+| Vérification | Comment |
+|---|---|
+| Secrets dans le JavaScript public | Clés Stripe, OpenAI, Anthropic, AWS, GitHub, SendGrid, `service_role` / `sb_secret_` Supabase, clés privées. Les clés publiques par conception (anon Supabase, Firebase, `pk_` Stripe) ne sont pas signalées. |
+| Tables Supabase lisibles | Requête `HEAD` avec comptage : on sait combien de lignes sont lisibles sans en télécharger une seule. |
+| Fichiers exposés | `/.env`, `/.git/config`, source maps. Le contenu est vérifié, pas seulement le statut HTTP : les SPA répondent 200 partout. |
+| En-têtes de sécurité | HSTS, CSP, X-Content-Type-Options, protection contre l'intégration en iframe. |
+
+## Limites connues
+
+- Une table lisible mais vide n'est pas signalée : distinguer « RLS bloque » de « table vide » demanderait d'écrire dans la base.
+- Les tables ne sont trouvées que via les appels `.from("…")` du JavaScript chargé (60 scripts au maximum).
+- Pas de protection SSRF : le CLI tourne sur ta machine. La future version web devra bloquer les IP privées.
+
+## Développement
+
+```sh
+npm run check   # tsc + Biome (zéro warning) + tests
+```
