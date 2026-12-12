@@ -20,15 +20,30 @@ const GIT_FINDING: Finding = {
 };
 
 export async function checkExposedFiles(http: Http, page: Page): Promise<Finding[]> {
-  const origin = new URL(page.url).origin;
+  const findings = await checkSensitiveFiles(http, new URL(page.url).origin);
+  const scriptUrls = page.scripts.filter((script) => !script.inline).map((script) => script.url);
+  const maps = await exposedSourceMaps(http, scriptUrls);
+  if (maps.length > 0) findings.push(sourceMapFinding(maps.length));
+  return findings;
+}
+
+/** `.env` files and `.git/config` at the site root (4 requests). */
+export async function checkSensitiveFiles(http: Http, origin: string): Promise<Finding[]> {
   const findings: Finding[] = [];
   for (const path of ENV_FILES) {
     if (await probe(http, origin + path, isEnvFile)) findings.push(envFinding(path));
   }
   if (await probe(http, `${origin}/.git/config`, isGitConfig)) findings.push(GIT_FINDING);
-  const maps = await countExposedSourceMaps(http, page);
-  if (maps > 0) findings.push(sourceMapFinding(maps));
   return findings;
+}
+
+/** The scripts whose source map can be downloaded (one request per script). */
+export async function exposedSourceMaps(http: Http, scriptUrls: string[]): Promise<string[]> {
+  const exposed: string[] = [];
+  for (const url of scriptUrls) {
+    if (await probe(http, `${url}.map`, isSourceMap)) exposed.push(url);
+  }
+  return exposed;
 }
 
 async function probe(
@@ -38,15 +53,6 @@ async function probe(
 ): Promise<boolean> {
   const response = await fetchText(http, url, PROBE_BYTES);
   return response.status === 200 && matches(response.text);
-}
-
-async function countExposedSourceMaps(http: Http, page: Page): Promise<number> {
-  let count = 0;
-  for (const script of page.scripts) {
-    if (script.inline) continue;
-    if (await probe(http, `${script.url}.map`, isSourceMap)) count += 1;
-  }
-  return count;
 }
 
 function envFinding(path: string): Finding {
@@ -59,7 +65,7 @@ function envFinding(path: string): Finding {
   };
 }
 
-function sourceMapFinding(count: number): Finding {
+export function sourceMapFinding(count: number): Finding {
   return {
     id: 'exposed:sourcemap',
     severity: 'medium',

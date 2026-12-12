@@ -1,10 +1,8 @@
 import type { Finding } from '../finding.ts';
-import type { Page } from '../page.ts';
 
-export function checkHeaders(page: Page): Finding[] {
-  const { headers } = page;
+export function checkHeaders(url: string, headers: Headers): Finding[] {
   const missing: string[] = [];
-  if (new URL(page.url).protocol === 'https:' && !headers.has('strict-transport-security')) {
+  if (new URL(url).protocol === 'https:' && !headers.has('strict-transport-security')) {
     missing.push('Strict-Transport-Security');
   }
   if (!headers.has('content-security-policy')) missing.push('Content-Security-Policy');

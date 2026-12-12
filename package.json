@@ -12,7 +12,9 @@
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc",
     "lint": "biome check --error-on-warnings .",
-    "check": "npm run typecheck && npm run lint && npm test"
+    "check": "npm run typecheck && npm run lint && npm test",
+    "dev": "wrangler dev",
+    "db:local": "wrangler d1 migrations apply leaktight --local"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",

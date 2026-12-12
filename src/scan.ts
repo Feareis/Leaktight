@@ -18,7 +18,7 @@ export interface ScanResult {
  */
 export async function scan(target: string, http: Http = fetch): Promise<ScanResult> {
   const page = await loadPage(http, target);
-  const findings = [...findSecrets(page.scripts), ...checkHeaders(page)];
+  const findings = [...findSecrets(page.scripts), ...checkHeaders(page.url, page.headers)];
   const errors: string[] = [];
   const networkChecks: [string, () => Promise<Finding[]>][] = [
     ['Supabase', () => checkSupabase(http, page.scripts)],

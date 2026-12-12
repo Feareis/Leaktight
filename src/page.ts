@@ -12,7 +12,7 @@ export interface Page {
   scripts: Script[];
 }
 
-const MAX_SCRIPTS = 60;
+export const MAX_SCRIPTS = 60;
 const SCRIPT_SRC = /<script\b[^>]*\bsrc=["']([^"']+)["']/gi;
 const LINK_TAG = /<link\b[^>]*>/gi;
 const INLINE_SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
@@ -31,7 +31,7 @@ export async function loadPage(http: Http, target: string): Promise<Page> {
   };
 }
 
-function scriptRefs(html: string, pageUrl: string): string[] {
+export function scriptRefs(html: string, pageUrl: string): string[] {
   const refs = [...html.matchAll(SCRIPT_SRC)].map(([, src]) => src);
   for (const [tag] of html.matchAll(LINK_TAG)) {
     if (!/rel=["']?modulepreload/i.test(tag)) continue;
@@ -53,13 +53,18 @@ function sameOrigin(refs: (string | undefined)[], base: string, pageUrl: string)
   return urls;
 }
 
-function inlineScripts(html: string, pageUrl: string): Script[] {
+export function inlineScripts(html: string, pageUrl: string): Script[] {
   const scripts: Script[] = [];
   for (const [, attributes = '', code = ''] of html.matchAll(INLINE_SCRIPT)) {
     if (/\bsrc=/i.test(attributes) || code.trim() === '') continue;
     scripts.push({ url: pageUrl, code, inline: true });
   }
   return scripts;
+}
+
+/** Guessed chunk paths often 404 or hit the SPA fallback (HTML): neither is a script. */
+export function isScriptBody(status: number, text: string): boolean {
+  return status === 200 && !looksLikeHtml(text);
 }
 
 /** Breadth-first over the page's scripts and the chunks they reference, capped at MAX_SCRIPTS. */
@@ -70,8 +75,7 @@ async function fetchScripts(http: Http, pageUrl: string, entries: string[]): Pro
   for (const [index, url] of queue.entries()) {
     if (index >= MAX_SCRIPTS) break;
     const response = await fetchText(http, url);
-    // Guessed chunk paths often 404 or hit the SPA fallback: expected, so skipped.
-    if (response.status !== 200 || looksLikeHtml(response.text)) continue;
+    if (!isScriptBody(response.status, response.text)) continue;
     scripts.push({ url, code: response.text, inline: false });
     for (const chunk of chunkRefs(response.text, url, pageUrl)) {
       if (seen.has(chunk)) continue;
@@ -82,7 +86,7 @@ async function fetchScripts(http: Http, pageUrl: string, entries: string[]): Pro
   return scripts;
 }
 
-function chunkRefs(code: string, scriptUrl: string, pageUrl: string): string[] {
+export function chunkRefs(code: string, scriptUrl: string, pageUrl: string): string[] {
   const refs = [...code.matchAll(CHUNK_LITERAL)].flatMap(([, ref]) => (ref ? [ref] : []));
   // "./x.js" is relative to the importing script; "assets/x.js" (Vite's preload list) to the root.
   const relative = refs.filter((ref) => ref.startsWith('.'));

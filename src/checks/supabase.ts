@@ -3,22 +3,43 @@ import { type Http, TIMEOUT_MS } from '../http.ts';
 import type { Script } from '../page.ts';
 import { JWT, jwtRole } from './secrets.ts';
 
+export const MAX_TABLES = 100;
 const PROJECT_URL = /https:\/\/[a-z0-9]{20}\.supabase\.co/;
 const PUBLISHABLE_KEY = /\bsb_publishable_[\w-]{20,}/;
 // `.from("x")` queries a table, `.storage.from("x")` a bucket: the lookbehind skips buckets.
 const TABLE_QUERY = /(?<!storage)\.from\(\s*["'`]([\w-]{1,63})["'`]\s*\)/g;
-const MAX_TABLES = 100;
+
+export interface SupabaseFacts {
+  projectUrl: string | undefined;
+  key: string | undefined;
+  tables: string[];
+}
+
+/** What a piece of JavaScript reveals about its Supabase project: URL, public key, tables. */
+export function extractSupabase(code: string): SupabaseFacts {
+  const tables = [...code.matchAll(TABLE_QUERY)].flatMap(([, table]) => (table ? [table] : []));
+  return {
+    projectUrl: PROJECT_URL.exec(code)?.[0],
+    key: publicKey(code),
+    tables: [...new Set(tables)],
+  };
+}
 
 export async function checkSupabase(http: Http, scripts: Script[]): Promise<Finding[]> {
-  const code = scripts.map((script) => script.code).join('\n');
-  const projectUrl = PROJECT_URL.exec(code)?.[0];
-  const key = publicKey(code);
-  if (!projectUrl || !key) return [];
-  const tables = new Set(
-    [...code.matchAll(TABLE_QUERY)].flatMap(([, table]) => (table ? [table] : [])),
-  );
+  const facts = extractSupabase(scripts.map((script) => script.code).join('\n'));
+  if (!facts.projectUrl || !facts.key) return [];
+  return readableTables(http, facts.projectUrl, facts.key, facts.tables.slice(0, MAX_TABLES));
+}
+
+/** One finding per table that any visitor can read with the app's public key. */
+export async function readableTables(
+  http: Http,
+  projectUrl: string,
+  key: string,
+  tables: string[],
+): Promise<Finding[]> {
   const findings: Finding[] = [];
-  for (const table of [...tables].slice(0, MAX_TABLES)) {
+  for (const table of tables) {
     const rows = await countReadableRows(http, projectUrl, key, table);
     // 0 rows is ambiguous (RLS blocking, or an empty table) and telling them apart would need
     // a write, so only a non-empty readable table is reported.
