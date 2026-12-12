@@ -3,64 +3,16 @@ import { test } from 'node:test';
 import type { Http } from '../src/http.ts';
 import { formatReport } from '../src/report.ts';
 import { scan } from '../src/scan.ts';
-
-interface Route {
-  status?: number;
-  body?: string;
-  headers?: Record<string, string>;
-}
-interface Call {
-  url: string;
-  method: string;
-}
-
-const SUPABASE = 'https://abcdefghijklmnopqrst.supabase.co';
-const b64url = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
-const fakeJwt = (role: string) =>
-  `${b64url({ alg: 'HS256', typ: 'JWT' })}.${b64url({ iss: 'supabase', role })}.${'s'.repeat(43)}`;
-const ANON_KEY = fakeJwt('anon');
-const SERVICE_KEY = fakeJwt('service_role');
-// Assemblée à l'exécution pour que les scanners de secrets (GitHub, gitleaks) ne bloquent pas le dépôt.
-const STRIPE_KEY = ['sk', 'live', 'T3stT3stT3stT3stT3stT3st'].join('_');
-
-function fakeHttp(routes: Record<string, Route>, fallback: Route = { status: 404 }) {
-  const calls: Call[] = [];
-  const http: Http = async (url, init) => {
-    const method = init?.method ?? 'GET';
-    calls.push({ url, method });
-    const { origin, pathname } = new URL(url);
-    const route = routes[origin + pathname] ?? fallback;
-    const body = method === 'HEAD' ? null : (route.body ?? '');
-    return new Response(body, { status: route.status ?? 200, headers: route.headers ?? {} });
-  };
-  return { http, calls };
-}
-
-const indexHtml =
-  '<!doctype html><html><head><script type="module" crossorigin src="/assets/index-abc.js"></script></head><body><div id="root"></div></body></html>';
-
-const mainBundle = [
-  `const u="${SUPABASE}",k="${ANON_KEY}",admin="${SERVICE_KEY}";`,
-  `fetch("https://api.stripe.com/v1/charges",{headers:{Authorization:"Bearer ${STRIPE_KEY}"}});`,
-  'db.from("profiles").select("*");db.from("todos").select("id");db.storage.from("avatars");',
-  'const Admin=()=>import("./Admin-x1.js");',
-].join('\n');
-
-function vulnerableSite() {
-  return fakeHttp({
-    'https://vuln.test/': { body: indexHtml },
-    'https://vuln.test/assets/index-abc.js': { body: mainBundle },
-    'https://vuln.test/assets/Admin-x1.js': { body: 'db.from("invoices").select("*");' },
-    'https://vuln.test/assets/index-abc.js.map': {
-      body: '{"version":3,"sources":["src/main.tsx"],"mappings":"AAAA"}',
-    },
-    'https://vuln.test/.env': { body: 'VITE_SUPABASE_URL=x\nSTRIPE_SECRET=y\n' },
-    'https://vuln.test/.git/config': { body: '[core]\n\trepositoryformatversion = 0\n' },
-    [`${SUPABASE}/rest/v1/profiles`]: { headers: { 'content-range': '*/42' } },
-    [`${SUPABASE}/rest/v1/todos`]: { headers: { 'content-range': '*/0' } },
-    [`${SUPABASE}/rest/v1/invoices`]: { headers: { 'content-range': '0-6/7' } },
-  });
-}
+import {
+  ANON_KEY,
+  fakeHttp,
+  INDEX_HTML,
+  SECURE_HEADERS,
+  SERVICE_KEY,
+  STRIPE_KEY,
+  SUPABASE,
+  vulnerableSite,
+} from './fixtures.ts';
 
 test("détecte chaque faille de l'app vulnérable, et seulement celles-là", async () => {
   const { http } = vulnerableSite();
@@ -97,11 +49,6 @@ test('le rapport masque les secrets trouvés', async () => {
 });
 
 test('aucun faux positif sur une app saine qui renvoie index.html partout (SPA)', async () => {
-  const secureHeaders = {
-    'strict-transport-security': 'max-age=63072000',
-    'content-security-policy': "default-src 'self'; frame-ancestors 'none'",
-    'x-content-type-options': 'nosniff',
-  };
   const { http } = fakeHttp(
     {
       'https://clean.test/assets/index-abc.js': {
@@ -109,7 +56,7 @@ test('aucun faux positif sur une app saine qui renvoie index.html partout (SPA)'
       },
       [`${SUPABASE}/rest/v1/profiles`]: { headers: { 'content-range': '*/0' } },
     },
-    { body: indexHtml, headers: secureHeaders },
+    { body: INDEX_HTML, headers: SECURE_HEADERS },
   );
   const result = await scan('https://clean.test/', http);
   assert.deepEqual(result, { target: 'https://clean.test/', findings: [], errors: [] });

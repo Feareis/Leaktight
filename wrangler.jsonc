@@ -1,0 +1,31 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "leaktight",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  // Buffer is used by the scanner core (src/).
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "leaktight",
+      // Local only for now: replaced by the real id when the database is created (phase 4).
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "queues": {
+    "producers": [{ "binding": "SCAN_QUEUE", "queue": "leaktight-scans" }],
+    "consumers": [
+      {
+        "queue": "leaktight-scans",
+        // One message per invocation: the free plan's 10 ms CPU and 50 subrequests apply per
+        // invocation, and each job is sized to fit them alone.
+        "max_batch_size": 1,
+        // Must exceed MAX_ATTEMPTS (worker/jobs.ts) so a unit killed by the CPU limit gets a
+        // last delivery that reports it.
+        "max_retries": 5
+      }
+    ]
+  }
+}
