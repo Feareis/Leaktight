@@ -27,6 +27,7 @@ Leaktight ne regarde que ce que n'importe quel visiteur peut voir de ton app : i
 - Leaktight ne télécharge jamais le contenu de tes tables : il compte seulement les lignes lisibles.
 - Les secrets trouvés sont masqués dans le rapport.
 - Un rapport n'est visible que par le compte qui a lancé le test, et il est effacé au bout de 30 jours.
+- Tu peux retirer un site ou supprimer ton compte à tout moment : ton compte, tes sites et tes rapports sont alors effacés tout de suite.
 - GitHub transmet à Leaktight ton nom, ta photo de profil et ton adresse e-mail, rien d'autre. Leaktight n'enregistre pas ton adresse IP et ne charge aucun script ni aucune police de sites tiers.
 
 ## Limites
