@@ -65,6 +65,7 @@ test('sans compte, impossible de lancer un test, de voir un rapport ou des sites
   assert.equal(form.headers.get('location'), '/');
   assert.equal((await app.request('/sites', {}, env)).headers.get('location'), '/');
   assert.equal((await app.request(`/scans/${SCAN_ID}`, {}, env)).headers.get('location'), '/');
+  assert.equal((await app.request('/rapports', {}, env)).headers.get('location'), '/');
   const api = await app.request(
     '/api/scans',
     {
@@ -195,4 +196,32 @@ test('la déconnexion ferme la session', async () => {
   assert.equal(response.status, 303);
   assert.equal(response.headers.get('location'), '/');
   assert.equal((await app.request('/sites', get(cookie), env)).headers.get('location'), '/');
+});
+
+test('« Mes rapports » liste ses propres tests, du plus récent au plus ancien', async () => {
+  const { env, db } = testEnv();
+  const { userId, cookie } = await owner(env, db);
+  const other = await signIn(env, 'autre@ailleurs.fr');
+  await createScan(db, scanId(1), `${APP}/`, 1_000, userId);
+  await createScan(db, scanId(2), `${APP}/tableau`, 2_000, userId);
+  await addFindings(db, scanId(2), [
+    { id: 'secret:x', severity: 'critical', title: 't', detail: 'd', fix: 'f' },
+  ]);
+  await markScanDone(db, scanId(2), 2_500);
+  await createScan(db, scanId(3), 'https://secret-de-bob.fr/', 3_000, other.userId);
+  const page = await (await app.request('/rapports', get(cookie), env)).text();
+  const newest = page.indexOf(`href="/scans/${scanId(2)}"`);
+  const oldest = page.indexOf(`href="/scans/${scanId(1)}"`);
+  assert.ok(newest > 0 && oldest > newest, 'les deux rapports, le plus récent en premier');
+  assert.match(page, /1 problème trouvé, dont 1 critique/);
+  assert.match(page, /Test en cours/);
+  assert.doesNotMatch(page, /secret-de-bob/);
+});
+
+test('sans rapport, la page dit comment en obtenir un', async () => {
+  const { env, db } = testEnv();
+  const { cookie } = await owner(env, db);
+  const page = await (await app.request('/rapports', get(cookie), env)).text();
+  assert.match(page, /Aucun rapport/);
+  assert.match(page, /href="\/sites"/);
 });

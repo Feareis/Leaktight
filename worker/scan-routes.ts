@@ -1,9 +1,16 @@
 import { Hono } from 'hono';
 import { requireViewer } from './auth.ts';
 import type { AppEnv, Env } from './env.ts';
-import { homePage, notFoundPage, reportPage } from './pages.ts';
+import { homePage, notFoundPage, reportPage, reportsPage } from './pages.ts';
 import { findSite } from './sites.ts';
-import { countRecentScans, createScan, DAILY_SCANS, getScan, USER_DAILY_SCANS } from './store.ts';
+import {
+  countRecentScans,
+  createScan,
+  DAILY_SCANS,
+  getScan,
+  listScans,
+  USER_DAILY_SCANS,
+} from './store.ts';
 import { INVALID_URL, parseScanTarget } from './target.ts';
 
 const SCAN_ID = '{[0-9a-f-]{36}}';
@@ -56,6 +63,11 @@ scanRoutes.post('/scans', requireViewer, async (c) => {
   const typed = typeof url === 'string' ? url : '';
   const form = { url: typed, error: result.error, needsProof: result.needsProof === true };
   return c.html(homePage({ viewer, form }), result.status);
+});
+
+scanRoutes.get('/rapports', requireViewer, async (c) => {
+  const viewer = c.get('viewer');
+  return c.html(reportsPage(viewer, await listScans(c.env.DB, viewer.id)));
 });
 
 scanRoutes.get(`/scans/:id${SCAN_ID}`, requireViewer, async (c) => {

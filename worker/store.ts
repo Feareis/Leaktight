@@ -253,3 +253,26 @@ export async function expireScans(db: D1Database, now: number): Promise<void> {
     db.prepare('DELETE FROM scans WHERE created_at < ?').bind(now - RETENTION_MS),
   ]);
 }
+
+export interface ScanSummary {
+  id: string;
+  target: string;
+  status: ScanReport['status'];
+  createdAt: number;
+  findings: number;
+  critical: number;
+}
+
+/** An account's scans, newest first. Retention (30 days) and quotas keep this list short. */
+export async function listScans(db: D1Database, owner: string): Promise<ScanSummary[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT s.id, s.target, s.status, s.created_at AS createdAt,
+         (SELECT COUNT(*) FROM scan_findings f WHERE f.scan_id = s.id) AS findings,
+         (SELECT COUNT(*) FROM scan_findings f WHERE f.scan_id = s.id AND f.severity = 'critical') AS critical
+       FROM scans s WHERE s.user_id = ? ORDER BY s.created_at DESC LIMIT 500`,
+    )
+    .bind(owner)
+    .all<ScanSummary>();
+  return results;
+}

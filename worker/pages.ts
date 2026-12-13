@@ -2,7 +2,7 @@ import { html } from 'hono/html';
 import type { Finding, Severity } from '../src/finding.ts';
 import type { Viewer } from './env.ts';
 import { PROOF_NAME, type Site } from './sites.ts';
-import type { ScanReport } from './store.ts';
+import type { ScanReport, ScanSummary } from './store.ts';
 
 type View = ReturnType<typeof html>;
 
@@ -44,6 +44,7 @@ function account(viewer: Viewer): View {
   return html`<nav class="account" aria-label="Compte">
     <span class="who">${viewer.name}</span>
     <a href="/sites">Mes sites</a>
+    <a href="/rapports">Mes rapports</a>
     <form method="post" action="/logout"><button class="link" type="submit">Se déconnecter</button></form>
   </nav>`;
 }
@@ -182,6 +183,45 @@ function siteItem(site: Site, failed: SitesForm['failed']): View {
   </li>`;
 }
 
+const DATE = new Intl.DateTimeFormat('fr-FR', {
+  dateStyle: 'long',
+  timeStyle: 'short',
+  timeZone: 'Europe/Paris',
+});
+
+function summary(scan: ScanSummary): string {
+  if (scan.status === 'running') return 'Test en cours';
+  if (scan.findings === 0) return 'Aucune fuite trouvée';
+  const found = plural(scan.findings, 'problème trouvé', 'problèmes trouvés');
+  return scan.critical > 0
+    ? `${found}, dont ${plural(scan.critical, 'critique', 'critiques')}`
+    : found;
+}
+
+export function reportsPage(viewer: Viewer, scans: ScanSummary[]): View {
+  const list =
+    scans.length === 0
+      ? html`<p class="empty">Aucun rapport pour l'instant. Lance un test depuis <a href="/sites">Mes sites</a>.</p>`
+      : html`<ul class="reports">
+          ${scans.map(
+            (scan) => html`<li>
+              <a href="/scans/${scan.id}">
+                <strong>${scan.target}</strong>
+                <span class="when">${DATE.format(scan.createdAt)}</span>
+                <span class="verdict" data-critical="${scan.critical > 0}">${summary(scan)}</span>
+              </a>
+            </li>`,
+          )}
+        </ul>`;
+  return layout(
+    'Mes rapports : Leaktight',
+    html`<h1>Mes rapports</h1>
+      <p class="lede">Chaque rapport est gardé 30 jours, puis effacé.</p>
+      ${list}`,
+    { viewer },
+  );
+}
+
 export function reportPage(report: ScanReport, viewer: Viewer): View {
   const running = report.status === 'running';
   return layout(
@@ -190,7 +230,7 @@ export function reportPage(report: ScanReport, viewer: Viewer): View {
       ${running ? runningState() : verdict(report.findings)}
       ${report.findings.length > 0 ? html`<ul class="findings">${report.findings.map(findingItem)}</ul>` : ''}
       ${report.errors.length > 0 ? incomplete(report.errors) : ''}
-      ${running ? '' : html`<p class="again"><a href="/sites">Tester une autre app</a></p>`}`,
+      ${running ? '' : html`<p class="again"><a href="/rapports">Tous mes rapports</a></p>`}`,
     { viewer, refresh: running },
   );
 }

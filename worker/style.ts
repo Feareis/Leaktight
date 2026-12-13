@@ -112,6 +112,18 @@ code {
   background: var(--paper); padding: 0.125rem 0.375rem; overflow-wrap: anywhere;
 }
 
+.reports { list-style: none; padding: 0; margin: 0; }
+.reports a {
+  display: grid; gap: 0.25rem; background: #fff; border-left: 6px solid var(--rule);
+  padding: 1rem 1.5rem; margin-bottom: 0.75rem; text-decoration: none; color: var(--ink);
+}
+.reports a:hover { border-left-color: var(--ink); }
+.reports a:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.reports strong { font-family: var(--display); font-size: 1.25rem; overflow-wrap: anywhere; }
+.reports .when { color: var(--ink-soft); font-size: 0.9375rem; }
+.reports .verdict { font-weight: 600; }
+.reports .verdict[data-critical="true"] { color: var(--critical); }
+
 @media (max-width: 30rem) {
   .bench-row { flex-direction: column; }
   .bench button { border-left: 0; border-top: 3px solid var(--ink); padding: 1rem; }
