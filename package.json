@@ -23,6 +23,7 @@
     "wrangler": "^4.173.1"
   },
   "dependencies": {
+    "better-auth": "^1.7.30",
     "hono": "^5.0.2"
   },
   "packageManager": "pnpm@12.25.1"

@@ -1,52 +1,109 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { checkHeaders } from '../src/checks/headers.ts';
-import { app } from '../worker/index.ts';
-import type { Job } from '../worker/jobs.ts';
-import { addFindings, createScan, markScanDone } from '../worker/store.ts';
-import { fakeD1 } from './fixtures.ts';
+import { createApp } from '../worker/index.ts';
+import { addSite, recordCheck } from '../worker/sites.ts';
+import type { D1Database } from '../worker/store.ts';
+import {
+  addFindings,
+  createScan,
+  DAILY_SCANS,
+  markScanDone,
+  USER_DAILY_SCANS,
+} from '../worker/store.ts';
+import { fakeHttp, signIn, testEnv } from './fixtures.ts';
 
 const SCAN_ID = '00000000-0000-4000-8000-000000000002';
 const ORIGIN = 'http://localhost';
+const APP = 'https://mon-app.fr';
+const app = createApp(fakeHttp({}).http);
 
-function bindings() {
-  const sent: Job[] = [];
-  const DB = fakeD1();
-  const SCAN_QUEUE = {
-    sendBatch: async (messages: { body: Job }[]) => {
-      sent.push(...messages.map((message) => message.body));
-    },
-  };
-  return { env: { DB, SCAN_QUEUE }, sent, db: DB };
-}
-
-function submit(url: string, origin = ORIGIN): RequestInit {
+function post(fields: Record<string, string>, cookie = '', origin = ORIGIN): RequestInit {
   return {
     method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded', origin },
-    body: new URLSearchParams({ url }).toString(),
+    headers: { 'content-type': 'application/x-www-form-urlencoded', origin, cookie },
+    body: new URLSearchParams(fields).toString(),
   };
 }
+const get = (cookie: string): RequestInit => ({ headers: { cookie } });
+const scanId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
-test("l'accueil propose le test et passe lui-même la vérification des en-têtes", async () => {
-  const response = await app.request('/', {}, bindings().env);
+async function owner(env: Parameters<typeof signIn>[0], db: D1Database) {
+  const account = await signIn(env);
+  await addSite(db, account.userId, APP, 0);
+  await recordCheck(db, account.userId, APP, 0, true);
+  return account;
+}
+
+test("sans compte, l'accueil propose la connexion GitHub et passe la vérification des en-têtes", async () => {
+  const response = await app.request('/', {}, testEnv().env);
   assert.equal(response.status, 200);
-  assert.match(await response.text(), /<form[^>]*action="\/scans"/);
+  const page = await response.text();
+  assert.match(page, /<form[^>]*action="\/login"/);
+  assert.doesNotMatch(page, /action="\/scans"/);
   assert.deepEqual(checkHeaders('https://leaktight.fr/', response.headers), []);
 });
 
-test('une adresse valide lance un scan et redirige vers son rapport', async () => {
-  const { env, sent } = bindings();
-  const response = await app.request('/scans', submit('https://mon-app.fr'), env);
+test('la connexion redirige vers GitHub, et la CSP autorise cette redirection', async () => {
+  const response = await app.request('/login', post({}), testEnv().env);
+  assert.equal(response.status, 303);
+  const location = new URL(response.headers.get('location') ?? 'about:blank');
+  assert.equal(location.origin + location.pathname, 'https://github.com/login/oauth/authorize');
+  assert.equal(location.searchParams.get('client_id'), 'test-client');
+  assert.ok(location.searchParams.get('state'));
+  // form-action also governs the redirect that follows a form submission.
+  assert.match(
+    response.headers.get('content-security-policy') ?? '',
+    /form-action 'self' https:\/\/github\.com/,
+  );
+});
+
+test('sans compte, impossible de lancer un test, de voir un rapport ou des sites', async () => {
+  const { env, sent } = testEnv();
+  const form = await app.request('/scans', post({ url: APP }), env);
+  assert.equal(form.status, 303);
+  assert.equal(form.headers.get('location'), '/');
+  assert.equal((await app.request('/sites', {}, env)).headers.get('location'), '/');
+  assert.equal((await app.request(`/scans/${SCAN_ID}`, {}, env)).headers.get('location'), '/');
+  const api = await app.request(
+    '/api/scans',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{"url":"https://mon-app.fr"}',
+    },
+    env,
+  );
+  assert.equal(api.status, 401);
+  assert.deepEqual(sent, []);
+});
+
+test("connecté, on lance le test d'un site vérifié et on arrive sur son rapport", async () => {
+  const { env, db, sent } = testEnv();
+  const { cookie } = await owner(env, db);
+  const home = await (await app.request('/', get(cookie), env)).text();
+  assert.match(home, /action="\/scans"/);
+  const response = await app.request('/scans', post({ url: `${APP}/tableau` }, cookie), env);
   assert.equal(response.status, 303);
   const id = /^\/scans\/([0-9a-f-]{36})$/.exec(response.headers.get('location') ?? '')?.[1];
   assert.ok(id, 'redirection vers /scans/<id>');
   assert.deepEqual(sent, [{ scanId: id, kind: 'page' }]);
+  assert.equal((await app.request(`/scans/${id}`, get(cookie), env)).status, 200);
+});
+
+test("une app dont la propriété n'est pas prouvée n'est pas testée", async () => {
+  const { env, db, sent } = testEnv();
+  const { cookie } = await owner(env, db);
+  const response = await app.request('/scans', post({ url: 'https://autre-app.fr' }, cookie), env);
+  assert.equal(response.status, 403);
+  assert.match(await response.text(), /class="error"[\s\S]*?href="\/sites"/);
+  assert.deepEqual(sent, []);
 });
 
 test("une adresse refusée réaffiche le formulaire avec l'erreur, sans lancer de scan", async () => {
-  const { env, sent } = bindings();
-  const response = await app.request('/scans', submit('https://127.0.0.1'), env);
+  const { env, db, sent } = testEnv();
+  const { cookie } = await owner(env, db);
+  const response = await app.request('/scans', post({ url: 'https://127.0.0.1' }, cookie), env);
   assert.equal(response.status, 400);
   const page = await response.text();
   assert.match(page, /aria-invalid="true"/);
@@ -55,30 +112,54 @@ test("une adresse refusée réaffiche le formulaire avec l'erreur, sans lancer d
 });
 
 test('un formulaire envoyé depuis un autre site est refusé (CSRF)', async () => {
-  const { env, sent } = bindings();
+  const { env, db, sent } = testEnv();
+  const { cookie } = await owner(env, db);
   const response = await app.request(
     '/scans',
-    submit('https://mon-app.fr', 'https://evil.example'),
+    post({ url: APP }, cookie, 'https://evil.example'),
     env,
   );
   assert.equal(response.status, 403);
   assert.deepEqual(sent, []);
 });
 
+test(`au-delà de ${USER_DAILY_SCANS} tests en 24 heures, le compte doit attendre`, async () => {
+  const { env, db, sent } = testEnv();
+  const { userId, cookie } = await owner(env, db);
+  for (let n = 0; n < USER_DAILY_SCANS; n++)
+    await createScan(db, scanId(n), `${APP}/`, Date.now(), userId);
+  const response = await app.request('/scans', post({ url: APP }, cookie), env);
+  assert.equal(response.status, 429);
+  assert.match(await response.text(), /24 heures/);
+  assert.deepEqual(sent, []);
+});
+
+test(`au-delà de ${DAILY_SCANS} tests en 24 heures sur tout Leaktight, plus personne ne lance de test`, async () => {
+  const { env, db, sent } = testEnv();
+  const { cookie } = await owner(env, db);
+  for (let n = 0; n < DAILY_SCANS; n++)
+    await createScan(db, scanId(n), 'https://ailleurs.fr/', Date.now());
+  const response = await app.request('/scans', post({ url: APP }, cookie), env);
+  assert.equal(response.status, 429);
+  assert.deepEqual(sent, []);
+});
+
 test('le rapport se recharge seul pendant le test, plus une fois fini', async () => {
-  const { env, db } = bindings();
-  await createScan(db, SCAN_ID, 'https://mon-app.fr/', 0);
-  const running = await (await app.request(`/scans/${SCAN_ID}`, {}, env)).text();
+  const { env, db } = testEnv();
+  const { userId, cookie } = await owner(env, db);
+  await createScan(db, SCAN_ID, `${APP}/`, 0, userId);
+  const running = await (await app.request(`/scans/${SCAN_ID}`, get(cookie), env)).text();
   assert.match(running, /http-equiv="refresh"/);
   await markScanDone(db, SCAN_ID, 1);
-  const done = await (await app.request(`/scans/${SCAN_ID}`, {}, env)).text();
+  const done = await (await app.request(`/scans/${SCAN_ID}`, get(cookie), env)).text();
   assert.doesNotMatch(done, /http-equiv="refresh"/);
   assert.match(done, /Aucune fuite trouvée/);
 });
 
 test('le contenu venu du site scanné est échappé, jamais injecté en HTML', async () => {
-  const { env, db } = bindings();
-  await createScan(db, SCAN_ID, 'https://mon-app.fr/', 0);
+  const { env, db } = testEnv();
+  const { userId, cookie } = await owner(env, db);
+  await createScan(db, SCAN_ID, `${APP}/`, 0, userId);
   await addFindings(db, SCAN_ID, [
     {
       id: 'secret:test',
@@ -88,17 +169,30 @@ test('le contenu venu du site scanné est échappé, jamais injecté en HTML', a
       fix: 'ok',
     },
   ]);
-  const page = await (await app.request(`/scans/${SCAN_ID}`, {}, env)).text();
+  const page = await (await app.request(`/scans/${SCAN_ID}`, get(cookie), env)).text();
   assert.ok(!page.includes('<script>alert(1)'));
   assert.ok(!page.includes('<img src=x'));
   assert.match(page, /&lt;script&gt;alert\(1\)/);
 });
 
-test('un rapport inexistant donne une 404, en HTML comme en JSON', async () => {
-  const { env } = bindings();
-  const missingId = '00000000-0000-4000-8000-00000000dead';
-  assert.equal((await app.request(`/scans/${missingId}`, {}, env)).status, 404);
-  const api = await app.request(`/api/scans/${missingId}`, {}, env);
+test("le rapport d'un autre compte est introuvable, comme un rapport inexistant", async () => {
+  const { env, db } = testEnv();
+  const { userId } = await owner(env, db);
+  const other = await signIn(env, 'autre@ailleurs.fr');
+  await createScan(db, SCAN_ID, `${APP}/`, 0, userId);
+  assert.equal((await app.request(`/scans/${SCAN_ID}`, get(other.cookie), env)).status, 404);
+  const missing = '00000000-0000-4000-8000-00000000dead';
+  assert.equal((await app.request(`/scans/${missing}`, get(other.cookie), env)).status, 404);
+  const api = await app.request(`/api/scans/${SCAN_ID}`, get(other.cookie), env);
   assert.equal(api.status, 404);
   assert.deepEqual(await api.json(), { error: 'scan introuvable' });
+});
+
+test('la déconnexion ferme la session', async () => {
+  const { env, db } = testEnv();
+  const { cookie } = await owner(env, db);
+  const response = await app.request('/logout', post({}, cookie), env);
+  assert.equal(response.status, 303);
+  assert.equal(response.headers.get('location'), '/');
+  assert.equal((await app.request('/sites', get(cookie), env)).headers.get('location'), '/');
 });

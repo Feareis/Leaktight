@@ -1,6 +1,11 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { betterAuth } from 'better-auth';
+import { testUtils } from 'better-auth/plugins';
 import type { Http } from '../src/http.ts';
+import { authOptions } from '../worker/auth.ts';
+import type { Env } from '../worker/env.ts';
+import type { Job } from '../worker/jobs.ts';
 import type { D1Database, D1PreparedStatement, D1Result } from '../worker/store.ts';
 
 export interface Route {
@@ -87,24 +92,46 @@ export function bigSite() {
   return fakeHttp(routes);
 }
 
-/** Real SQLite (node:sqlite) behind the D1 subset the Worker uses, with the real migration. */
+const MIGRATIONS = new URL('../migrations/', import.meta.url);
+
+// Real D1 turns booleans into 0/1 and rejects undefined; node:sqlite rejects both.
+const toSqlite = (values: unknown[]) =>
+  values.map((value) => (typeof value === 'boolean' ? Number(value) : value)) as SQLInputValue[];
+
+/** Real SQLite (node:sqlite) behind the D1 subset the Worker uses, with every migration applied. */
 export function fakeD1(): D1Database {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec('PRAGMA foreign_keys = ON;');
-  sqlite.exec(readFileSync(new URL('../migrations/0001_init.sql', import.meta.url), 'utf8'));
+  for (const name of readdirSync(MIGRATIONS).sort()) {
+    sqlite.exec(readFileSync(new URL(name, MIGRATIONS), 'utf8'));
+  }
+  const meta = () => {
+    const row = sqlite.prepare('SELECT changes() AS changes, last_insert_rowid() AS id').get();
+    return { changes: Number(row?.changes ?? 0), last_row_id: Number(row?.id ?? 0) };
+  };
+  const all = <Row>(sql: string, values: SQLInputValue[]): D1Result<Row> => {
+    const prepared = sqlite.prepare(sql);
+    if (prepared.columns().length === 0) {
+      prepared.run(...values);
+      return { results: [], meta: meta() };
+    }
+    const results = prepared.all(...values) as unknown as Row[];
+    return { results, meta: meta() };
+  };
   const statement = (sql: string, values: SQLInputValue[]): D1PreparedStatement => ({
-    bind: (...next: unknown[]) => statement(sql, next as SQLInputValue[]),
-    run: async () => ({ meta: { changes: Number(sqlite.prepare(sql).run(...values).changes) } }),
-    all: async <Row>() => ({ results: sqlite.prepare(sql).all(...values) as unknown as Row[] }),
+    bind: (...next: unknown[]) => statement(sql, toSqlite(next)),
+    run: async () => all(sql, values),
+    all: async <Row>() => all<Row>(sql, values),
     first: async <Row>() => (sqlite.prepare(sql).get(...values) ?? null) as unknown as Row | null,
   });
   return {
     prepare: (sql) => statement(sql, []),
-    batch: async (statements) => {
+    exec: async (sql) => sqlite.exec(sql),
+    batch: async <Row>(statements: D1PreparedStatement[]) => {
       sqlite.exec('BEGIN');
       try {
-        const results: D1Result[] = [];
-        for (const prepared of statements) results.push(await prepared.run());
+        const results: D1Result<Row>[] = [];
+        for (const prepared of statements) results.push(await prepared.all<Row>());
         sqlite.exec('COMMIT');
         return results;
       } catch (error) {
@@ -113,4 +140,32 @@ export function fakeD1(): D1Database {
       }
     },
   };
+}
+
+/** Worker bindings backed by fakes; `sent` collects the queued jobs. */
+export function testEnv() {
+  const sent: Job[] = [];
+  const db = fakeD1();
+  const env: Env = {
+    DB: db,
+    SCAN_QUEUE: {
+      sendBatch: async (messages) => {
+        sent.push(...messages.map((message) => message.body));
+      },
+    },
+    BETTER_AUTH_URL: 'http://localhost',
+    BETTER_AUTH_SECRET: 'test-secret-that-is-long-enough-for-better-auth',
+    GITHUB_CLIENT_ID: 'test-client',
+    GITHUB_CLIENT_SECRET: 'test-client-secret',
+  };
+  return { env, db, sent };
+}
+
+/** A signed-in account, without GitHub: Better Auth's test helpers sign the session cookie. */
+export async function signIn(env: Env, email = 'dev@mon-app.fr') {
+  const auth = betterAuth({ ...authOptions(env), plugins: [testUtils()] });
+  const { test } = await auth.$context;
+  const user = await test.saveUser(test.createUser({ email, name: 'Camille' }));
+  const headers = await test.getAuthHeaders({ userId: user.id });
+  return { userId: user.id, cookie: headers.get('cookie') ?? '' };
 }

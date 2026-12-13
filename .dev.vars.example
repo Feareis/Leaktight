@@ -1,0 +1,10 @@
+# Copie ce fichier en .dev.vars (ignoré par git) pour `pnpm dev`.
+# Cibles locales (http://127.0.0.1) autorisées : dev uniquement, jamais en production.
+ALLOW_LOCAL_TARGETS=1
+BETTER_AUTH_URL=http://127.0.0.1:8787
+# Au moins 32 caractères aléatoires, par exemple : openssl rand -hex 32
+BETTER_AUTH_SECRET=
+# OAuth app GitHub (github.com/settings/developers),
+# callback : http://127.0.0.1:8787/api/auth/callback/github
+GITHUB_CLIENT_ID=
+GITHUB_CLIENT_SECRET=

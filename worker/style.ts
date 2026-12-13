@@ -77,6 +77,41 @@ a:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 .incomplete ul { margin: 0.5rem 0 0; padding-left: 1.25rem; overflow-wrap: anywhere; }
 .again { margin-top: 2.5rem; font-weight: 600; }
 
+.site { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.account { display: flex; align-items: center; gap: 1.25rem; font-weight: 600; }
+.account .who { color: var(--ink-soft); font-weight: 400; }
+.account form { margin: 0; }
+.link { border: 0; background: none; padding: 0; font: inherit; color: var(--ink); text-decoration: underline; cursor: pointer; }
+.login { margin: 0 0 3.5rem; }
+.login button, .action {
+  border: 3px solid var(--ink); background: var(--bench-yellow); color: var(--ink); cursor: pointer;
+  padding: 0.875rem 1.5rem; font-family: var(--display); font-weight: 700; font-size: 1.125rem;
+}
+.login button:hover, .action:hover { background: #e3b11c; }
+.login button:focus-visible, .action:focus-visible, .link:focus-visible, .account a:focus-visible {
+  outline: 3px solid var(--ink); outline-offset: 3px;
+}
+.error a { color: var(--critical); }
+.error ul { margin: 0.25rem 0 0; padding-left: 1.25rem; overflow-wrap: anywhere; }
+div.error { margin-top: 1.25rem; }
+div.error p { margin: 0; }
+
+.empty { color: var(--ink-soft); }
+.sites { list-style: none; padding: 0; margin: 0; }
+.site-item { background: #fff; border-left: 6px solid var(--rule); padding: 1.25rem 1.5rem; margin-bottom: 1rem; }
+.site-item[data-state="verified"] { border-left-color: var(--ink); }
+.site-item[data-state="pending"] { border-left-color: var(--bench-yellow); }
+.site-item h2 { overflow-wrap: anywhere; }
+.site-item form { margin-top: 1.25rem; }
+.state { color: var(--ink-soft); font-weight: 600; margin: 0 0 1rem; }
+.proofs dt { font-weight: 600; margin-top: 1rem; overflow-wrap: anywhere; }
+.proofs dd { margin: 0.375rem 0 0; }
+.proofs code { display: block; padding: 0.5rem 0.75rem; }
+code {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.875rem;
+  background: var(--paper); padding: 0.125rem 0.375rem; overflow-wrap: anywhere;
+}
+
 @media (max-width: 30rem) {
   .bench-row { flex-direction: column; }
   .bench button { border-left: 0; border-top: 3px solid var(--ink); padding: 1rem; }

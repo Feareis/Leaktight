@@ -32,10 +32,19 @@ Code de sortie : `2` si une faille critique ou élevée est trouvée (utilisable
 
 ## Version web (en cours)
 
-Conçue pour tenir dans l'offre gratuite de Cloudflare (Workers, D1, Queues) : voir [docs/PLAN.md](docs/PLAN.md). Pour l'essayer en local :
+Conçue pour tenir dans l'offre gratuite de Cloudflare (Workers, D1, Queues) : voir [docs/PLAN.md](docs/PLAN.md).
+
+- Connexion avec GitHub (Better Auth). Un compte ne teste que les sites dont il a prouvé la propriété : balise meta, fichier `/.well-known/leaktight.txt` ou enregistrement DNS TXT.
+- 10 tests par compte et 200 au total sur 24 heures. Les rapports ne sont visibles que par leur auteur et sont effacés après 30 jours.
+
+Pour l'essayer en local :
+
+1. Crée une OAuth app GitHub (github.com/settings/developers) avec l'URL de callback `http://127.0.0.1:8787/api/auth/callback/github`.
+2. Copie `.dev.vars.example` en `.dev.vars` et remplis-le.
+3. Lance :
 
 ```sh
-pnpm db:local   # crée la base D1 locale
+pnpm db:local   # crée ou met à jour la base D1 locale
 pnpm dev        # http://127.0.0.1:8787
 ```
 

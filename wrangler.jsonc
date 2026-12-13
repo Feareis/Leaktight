@@ -14,6 +14,8 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Every 10 minutes: closes stuck scans, deletes reports older than 30 days (worker/store.ts).
+  "triggers": { "crons": ["*/10 * * * *"] },
   "queues": {
     "producers": [{ "binding": "SCAN_QUEUE", "queue": "leaktight-scans" }],
     "consumers": [

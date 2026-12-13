@@ -47,7 +47,7 @@ function pipeline(http: Http, target: string) {
       assert.equal(pending.length, 0, 'la file doit se vider');
       return maxFetches;
     },
-    report: () => getScan(db, SCAN_ID),
+    report: () => getScan(db, SCAN_ID, null),
   };
 }
 

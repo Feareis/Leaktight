@@ -1,19 +1,32 @@
 import { bySeverity, type Finding, type Severity } from '../src/finding.ts';
 
-// The subset of the D1 binding the Worker uses: real D1 in production, node:sqlite in tests.
-export interface D1Result {
-  meta: { changes: number };
+// The subset of the D1 binding the Worker and Better Auth use: real D1 in production,
+// node:sqlite in tests.
+export interface D1Result<Row = unknown> {
+  results: Row[];
+  meta: { changes: number; last_row_id: number };
 }
 export interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
   run(): Promise<D1Result>;
-  all<Row>(): Promise<{ results: Row[] }>;
+  all<Row = Record<string, unknown>>(): Promise<D1Result<Row>>;
   first<Row>(): Promise<Row | null>;
 }
 export interface D1Database {
   prepare(query: string): D1PreparedStatement;
-  batch(statements: D1PreparedStatement[]): Promise<D1Result[]>;
+  batch<Row = unknown>(statements: D1PreparedStatement[]): Promise<D1Result<Row>[]>;
+  exec(query: string): Promise<unknown>;
 }
+
+const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
+/** Per account, over 24 hours. */
+export const USER_DAILY_SCANS = 10;
+/** All accounts, over 24 hours: keeps Queues under the free plan's 10,000 operations a day. */
+export const DAILY_SCANS = 200;
+const STUCK_AFTER_MS = 15 * MINUTE_MS;
+/** Reports name a site's weaknesses: kept 30 days, then deleted (GDPR storage limitation). */
+const RETENTION_MS = 30 * DAY_MS;
 
 const FACT_KINDS = ['supabase-url', 'supabase-key', 'table', 'script', 'sourcemap'] as const;
 export type FactKind = (typeof FACT_KINDS)[number];
@@ -38,9 +51,12 @@ export async function createScan(
   id: string,
   target: string,
   now: number,
+  owner: string | null = null,
 ): Promise<void> {
   await db.batch([
-    db.prepare('INSERT INTO scans (id, target, created_at) VALUES (?, ?, ?)').bind(id, target, now),
+    db
+      .prepare('INSERT INTO scans (id, target, created_at, user_id) VALUES (?, ?, ?, ?)')
+      .bind(id, target, now, owner),
     db.prepare("INSERT INTO scan_units (scan_id, unit_key) VALUES (?, 'page')").bind(id),
   ]);
 }
@@ -177,10 +193,15 @@ interface FindingRow {
   fix: string;
 }
 
-export async function getScan(db: D1Database, scanId: string): Promise<ScanReport | undefined> {
+/** A scan as seen by its owner; any other account gets undefined, as for a missing scan. */
+export async function getScan(
+  db: D1Database,
+  scanId: string,
+  owner: string | null,
+): Promise<ScanReport | undefined> {
   const scan = await db
-    .prepare('SELECT target, status FROM scans WHERE id = ?')
-    .bind(scanId)
+    .prepare('SELECT target, status FROM scans WHERE id = ? AND user_id IS ?')
+    .bind(scanId, owner)
     .first<{ target: string; status: ScanReport['status'] }>();
   if (!scan) return undefined;
   const findings = await db
@@ -199,4 +220,36 @@ export async function getScan(db: D1Database, scanId: string): Promise<ScanRepor
       .sort((a, b) => bySeverity(a, b) || a.id.localeCompare(b.id)),
     errors: errors.results.map((row) => row.message),
   };
+}
+
+export async function countRecentScans(
+  db: D1Database,
+  userId: string,
+  now: number,
+): Promise<{ mine: number; all: number }> {
+  const row = await db
+    .prepare(
+      'SELECT COUNT(*) AS total, COALESCE(SUM(user_id = ?), 0) AS mine FROM scans WHERE created_at > ?',
+    )
+    .bind(userId, now - DAY_MS)
+    .first<{ total: number; mine: number }>();
+  return { mine: row?.mine ?? 0, all: row?.total ?? 0 };
+}
+
+/** Closes scans stuck past 15 minutes (a job lost for good) and deletes old reports. */
+export async function expireScans(db: D1Database, now: number): Promise<void> {
+  const stuck = now - STUCK_AFTER_MS;
+  await db.batch([
+    db
+      .prepare(
+        "INSERT OR IGNORE INTO scan_errors (scan_id, message) SELECT id, ? FROM scans WHERE status = 'running' AND created_at < ?",
+      )
+      .bind('Test interrompu au bout de 15 minutes : les résultats sont partiels.', stuck),
+    db
+      .prepare(
+        "UPDATE scans SET status = 'done', finished_at = ? WHERE status = 'running' AND created_at < ?",
+      )
+      .bind(now, stuck),
+    db.prepare('DELETE FROM scans WHERE created_at < ?').bind(now - RETENTION_MS),
+  ]);
 }

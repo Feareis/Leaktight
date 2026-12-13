@@ -21,3 +21,6 @@ export function parseScanTarget(input: unknown, allowLocal = false): string | un
   if (LOCAL_SUFFIXES.some((suffix) => host.endsWith(suffix))) return undefined;
   return url.href;
 }
+
+export const INVALID_URL =
+  "Cette adresse n'est pas testable. Colle l'adresse publique de ton app, en https (par exemple https://mon-app.fr).";

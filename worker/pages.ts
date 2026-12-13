@@ -1,5 +1,7 @@
 import { html } from 'hono/html';
 import type { Finding, Severity } from '../src/finding.ts';
+import type { Viewer } from './env.ts';
+import { PROOF_NAME, type Site } from './sites.ts';
 import type { ScanReport } from './store.ts';
 
 type View = ReturnType<typeof html>;
@@ -13,7 +15,12 @@ const SEVERITY_LABELS: Record<Severity, string> = {
 
 const plural = (count: number, one: string, many: string) => `${count} ${count > 1 ? many : one}`;
 
-function layout(title: string, body: View, refresh = false): View {
+interface LayoutOptions {
+  viewer?: Viewer | undefined;
+  refresh?: boolean;
+}
+
+function layout(title: string, body: View, { viewer, refresh = false }: LayoutOptions = {}): View {
   return html`<!doctype html>
 <html lang="fr">
   <head>
@@ -24,31 +31,76 @@ function layout(title: string, body: View, refresh = false): View {
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
-    <header class="site"><a class="wordmark" href="/">Leaktight</a></header>
+    <header class="site">
+      <a class="wordmark" href="/">Leaktight</a>
+      ${viewer ? account(viewer) : ''}
+    </header>
     <main>${body}</main>
   </body>
 </html>`;
 }
 
-export function homePage(form: { url?: string; error?: string } = {}): View {
+function account(viewer: Viewer): View {
+  return html`<nav class="account" aria-label="Compte">
+    <span class="who">${viewer.name}</span>
+    <a href="/sites">Mes sites</a>
+    <form method="post" action="/logout"><button class="link" type="submit">Se déconnecter</button></form>
+  </nav>`;
+}
+
+export interface UrlForm {
+  url?: string;
+  error?: string;
+  /** The error is a missing ownership proof: link to where it is given. */
+  needsProof?: boolean;
+}
+
+function urlField(label: string, button: string, form: UrlForm): View {
   const invalid = form.error ? html`aria-invalid="true" aria-describedby="url-error"` : '';
+  const proofLink = form.needsProof ? html` <a href="/sites">Ajouter et vérifier ce site</a>` : '';
+  return html`<label for="url">${label}</label>
+    <div class="bench-row">
+      <input id="url" name="url" type="url" inputmode="url" required
+        placeholder="https://mon-app.fr" value="${form.url ?? ''}" ${invalid} />
+      <button type="submit">${button}</button>
+    </div>
+    ${form.error ? html`<p class="error" id="url-error">${form.error}${proofLink}</p>` : ''}`;
+}
+
+function signInForm(loginFailed: boolean): View {
+  return html`<form class="login" method="post" action="/login">
+    <button type="submit">Se connecter avec GitHub</button>
+    ${loginFailed ? html`<p class="error">La connexion avec GitHub n'a pas abouti. Réessaie.</p>` : ''}
+    <p class="note">
+      Le compte sert à prouver que l'app t'appartient avant de la tester. GitHub transmet à
+      Leaktight ton nom, ta photo de profil et ton adresse e-mail, rien d'autre.
+    </p>
+  </form>`;
+}
+
+export function homePage({
+  viewer,
+  form = {},
+  loginFailed = false,
+}: {
+  viewer?: Viewer | undefined;
+  form?: UrlForm;
+  loginFailed?: boolean;
+}): View {
+  const start = viewer
+    ? html`<form class="bench" method="post" action="/scans">
+        ${urlField('Adresse de ton app', 'Lancer le test', form)}
+        <p class="note">Seules les apps vérifiées dans <a href="/sites">Mes sites</a> peuvent être testées.</p>
+      </form>`
+    : signInForm(loginFailed);
   return layout(
     'Leaktight : ton app fuit-elle ?',
     html`<h1>Ton app fuit-elle&nbsp;?</h1>
       <p class="lede">
-        Colle l'adresse de ton app. Leaktight cherche les erreurs qui font fuiter des données, en
-        regardant ce que n'importe quel visiteur peut voir, et t'explique comment les corriger.
+        Leaktight cherche les erreurs qui font fuiter des données, en regardant ce que n'importe
+        quel visiteur peut voir de ton app, et t'explique comment les corriger.
       </p>
-      <form class="bench" method="post" action="/scans">
-        <label for="url">Adresse de ton app</label>
-        <div class="bench-row">
-          <input id="url" name="url" type="url" inputmode="url" required
-            placeholder="https://mon-app.fr" value="${form.url ?? ''}" ${invalid} />
-          <button type="submit">Lancer le test</button>
-        </div>
-        ${form.error ? html`<p class="error" id="url-error">${form.error}</p>` : ''}
-        <p class="note">Ne teste que des apps qui t'appartiennent ou que tu as l'autorisation de tester.</p>
-      </form>
+      ${start}
       <section class="checks" aria-labelledby="checks-title">
         <h2 id="checks-title">Ce que le test vérifie</h2>
         <dl>
@@ -62,10 +114,75 @@ export function homePage(form: { url?: string; error?: string } = {}): View {
           <dd>Les en-têtes de sécurité HTTP qui limitent les attaques depuis d'autres sites.</dd>
         </dl>
       </section>`,
+    { viewer },
   );
 }
 
-export function reportPage(report: ScanReport): View {
+export interface SitesForm extends UrlForm {
+  /** The last proof attempt that failed, shown under its site. */
+  failed?: { origin: string; problems: string[] };
+}
+
+export function sitesPage(viewer: Viewer, sites: Site[], form: SitesForm = {}): View {
+  const list =
+    sites.length === 0
+      ? html`<p class="empty">Aucun site pour l'instant. Ajoute l'adresse de ton app ci-dessus.</p>`
+      : html`<ul class="sites">${sites.map((site) => siteItem(site, form.failed))}</ul>`;
+  return layout(
+    'Mes sites : Leaktight',
+    html`<h1>Mes sites</h1>
+      <p class="lede">
+        Leaktight ne teste que les apps dont tu as prouvé qu'elles t'appartiennent. Une seule preuve
+        par site suffit, et elle reste valable.
+      </p>
+      <form class="bench" method="post" action="/sites">
+        ${urlField('Adresse du site à ajouter', 'Ajouter', form)}
+      </form>
+      ${list}`,
+    { viewer },
+  );
+}
+
+function siteItem(site: Site, failed: SitesForm['failed']): View {
+  if (site.verified) {
+    return html`<li class="site-item" data-state="verified">
+      <h2>${site.origin}</h2>
+      <p class="state">Propriété vérifiée</p>
+      <form method="post" action="/scans">
+        <input type="hidden" name="url" value="${site.origin}/" />
+        <button class="action" type="submit">Lancer le test</button>
+      </form>
+    </li>`;
+  }
+  const problems = failed?.origin === site.origin ? failed.problems : [];
+  return html`<li class="site-item" data-state="pending">
+    <h2>${site.origin}</h2>
+    <p class="state">En attente de preuve</p>
+    <p>Publie l'une de ces trois preuves, puis lance la vérification :</p>
+    <dl class="proofs">
+      <dt>Une balise dans le &lt;head&gt; de la page d'accueil</dt>
+      <dd><code>${`<meta name="${PROOF_NAME}" content="${site.token}">`}</code></dd>
+      <dt>Ou un fichier publié à l'adresse ${site.origin}/.well-known/leaktight.txt, contenant</dt>
+      <dd><code>${site.token}</code></dd>
+      <dt>Ou un enregistrement DNS TXT sur _leaktight.${new URL(site.origin).hostname}, valant</dt>
+      <dd><code>${site.token}</code></dd>
+    </dl>
+    ${
+      problems.length > 0
+        ? html`<div class="error" role="alert">
+            <p>Aucune preuve trouvée :</p>
+            <ul>${problems.map((problem) => html`<li>${problem}</li>`)}</ul>
+          </div>`
+        : ''
+    }
+    <form method="post" action="/sites/verify">
+      <input type="hidden" name="origin" value="${site.origin}" />
+      <button class="action" type="submit">Vérifier</button>
+    </form>
+  </li>`;
+}
+
+export function reportPage(report: ScanReport, viewer: Viewer): View {
   const running = report.status === 'running';
   return layout(
     `Rapport Leaktight : ${report.target}`,
@@ -73,8 +190,8 @@ export function reportPage(report: ScanReport): View {
       ${running ? runningState() : verdict(report.findings)}
       ${report.findings.length > 0 ? html`<ul class="findings">${report.findings.map(findingItem)}</ul>` : ''}
       ${report.errors.length > 0 ? incomplete(report.errors) : ''}
-      ${running ? '' : html`<p class="again"><a href="/">Tester une autre app</a></p>`}`,
-    running,
+      ${running ? '' : html`<p class="again"><a href="/sites">Tester une autre app</a></p>`}`,
+    { viewer, refresh: running },
   );
 }
 
@@ -114,11 +231,12 @@ function incomplete(errors: string[]): View {
   </section>`;
 }
 
-export function notFoundPage(): View {
+export function notFoundPage(viewer?: Viewer): View {
   return layout(
-    'Rapport introuvable',
-    html`<h1>Rapport introuvable</h1>
-      <p class="lede">Ce lien ne correspond à aucun test. Vérifie l'adresse, ou lance un nouveau test.</p>
-      <p class="again"><a href="/">Lancer un test</a></p>`,
+    'Page introuvable',
+    html`<h1>Introuvable</h1>
+      <p class="lede">Ce lien ne correspond à rien qui t'appartienne. Vérifie l'adresse, ou repars de tes sites.</p>
+      <p class="again"><a href="/sites">Mes sites</a></p>`,
+    { viewer },
   );
 }
