@@ -1,65 +1,65 @@
 # Leaktight
 
-**Ton app fuit-elle ?** Leaktight teste les apps web construites avec l'IA (Lovable, Bolt, Cursor, Claude Code…) et trouve les erreurs qui exposent des données : clés secrètes dans le code public, tables Supabase lisibles par tout le monde, fichiers publiés par erreur. Chaque problème est expliqué en français, avec son correctif.
+**Is your app leaking?** Leaktight tests web apps built with AI (Lovable, Bolt, Cursor, Claude Code…) and finds the mistakes that expose data: secret keys in public code, Supabase tables anyone can read, files published by accident. Each problem comes with a plain explanation and its fix. The app itself is in French, for French-speaking freelancers and agencies, with a GDPR angle.
 
-**Essayer Leaktight : https://leaktight.leaktight.workers.dev**
+**Try Leaktight: https://leaktight.leaktight.workers.dev**
 
-## Comment ça marche
+## How it works
 
-1. Connecte-toi avec GitHub.
-2. Ajoute l'adresse de ton app dans « Mes sites ».
-3. Prouve qu'elle t'appartient, au choix : une balise meta dans la page d'accueil, un fichier `/.well-known/leaktight.txt` ou un enregistrement DNS TXT. Une seule preuve suffit, et elle reste valable.
-4. Lance le test. Le rapport arrive en général en moins d'une minute, et la page se met à jour toute seule.
+1. Sign in with GitHub.
+2. Add your app's address under "Mes sites".
+3. Prove you own it, any one of: a meta tag on the home page, a `/.well-known/leaktight.txt` file, or a DNS TXT record. One proof is enough, and it stays valid.
+4. Start the test. The report usually arrives in under a minute, and the page refreshes by itself.
 
-Leaktight ne regarde que ce que n'importe quel visiteur peut voir de ton app : il n'a besoin d'aucun accès à ton code ni à ta base.
+Leaktight only looks at what any visitor can see of your app: it needs no access to your code or your database.
 
-## Ce que le test vérifie
+## What the test checks
 
-| Vérification                      | Comment                                                                                                                                                                                                       |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Secrets dans le JavaScript public | Clés Stripe, OpenAI, Anthropic, AWS, GitHub, SendGrid, `service_role` / `sb_secret_` Supabase, clés privées. Les clés publiques par conception (anon Supabase, Firebase, `pk_` Stripe) ne sont pas signalées. |
-| Tables Supabase lisibles          | Requête `HEAD` avec comptage : Leaktight sait combien de lignes sont lisibles sans en télécharger une seule.                                                                                                  |
-| Fichiers exposés                  | `/.env`, `/.git/config`, source maps. Le contenu est vérifié, pas seulement le statut HTTP : les SPA répondent 200 partout.                                                                                   |
-| En-têtes de sécurité              | HSTS, CSP, X-Content-Type-Options, protection contre l'intégration en iframe.                                                                                                                                 |
+| Check                         | How                                                                                                                                                                                          |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Secrets in public JavaScript  | Stripe, OpenAI, Anthropic, AWS, GitHub, SendGrid keys, Supabase `service_role` / `sb_secret_`, private keys. Keys that are public by design (Supabase anon, Firebase, Stripe `pk_`) are not reported. |
+| Readable Supabase tables      | A `HEAD` request with a count: Leaktight knows how many rows are readable without downloading a single one.                                                                                  |
+| Exposed files                 | `/.env`, `/.git/config`, source maps. The content is checked, not just the HTTP status: SPAs answer 200 everywhere.                                                                          |
+| Security headers              | HSTS, CSP, X-Content-Type-Options, protection against being framed.                                                                                                                         |
 
-## Tes données
+## Your data
 
-- Leaktight ne télécharge jamais le contenu de tes tables : il compte seulement les lignes lisibles.
-- Les secrets trouvés sont masqués dans le rapport.
-- Un rapport n'est visible que par le compte qui a lancé le test, et il est effacé au bout de 30 jours.
-- Tu peux retirer un site ou supprimer ton compte à tout moment : ton compte, tes sites et tes rapports sont alors effacés tout de suite.
-- GitHub transmet à Leaktight ton nom, ta photo de profil et ton adresse e-mail, rien d'autre. Leaktight n'enregistre pas ton adresse IP et ne charge aucun script ni aucune police de sites tiers.
+- Leaktight never downloads the content of your tables: it only counts readable rows.
+- Secrets found are masked in the report.
+- A report is only visible to the account that ran the test, and is deleted after 30 days.
+- You can remove a site or delete your account at any time: your account, sites and reports are then erased right away.
+- GitHub sends Leaktight your name, profile picture and email address, nothing else. Leaktight does not store your IP address and loads no third-party scripts or fonts.
 
-## Limites
+## Limits
 
-- 10 tests par compte sur 24 heures.
-- Le test couvre les erreurs les plus fréquentes, pas toutes : un rapport sans problème ne prouve pas que l'app est sûre.
-- Une table lisible mais vide n'est pas signalée : distinguer « RLS bloque » de « table vide » demanderait d'écrire dans la base.
-- Les tables ne sont trouvées que via les appels `.from("…")` du JavaScript chargé (60 scripts au maximum).
+- 10 tests per account per 24 hours.
+- The test covers the most common mistakes, not all of them: a clean report does not prove the app is safe.
+- A readable but empty table is not reported: telling "RLS blocks it" from "the table is empty" would require writing to the database.
+- Tables are only found through `.from("…")` calls in the loaded JavaScript (60 scripts at most).
 
-## En ligne de commande
+## Command line
 
-Le même scanner existe en CLI, pour tester une app en local ou en CI. Il faut Node 24 ou plus.
+The same scanner exists as a CLI, to test an app locally or in CI. It needs Node 24 or later.
 
 ```sh
 pnpm install
-pnpm scan https://ton-app.com
+pnpm scan https://your-app.com
 ```
 
-Code de sortie : `2` si une faille critique ou élevée est trouvée, `1` si le scan est incomplet, `0` sinon. Le CLI accepte n'importe quelle adresse, y compris locale, puisqu'il tourne sur ta machine.
+Exit code: `2` if a critical or high-severity issue is found, `1` if the scan is incomplete, `0` otherwise. The CLI accepts any address, local ones included, since it runs on your machine.
 
-> Ne teste que des apps qui t'appartiennent ou que tu as l'autorisation de tester.
+> Only test apps you own or are authorized to test.
 
-## Développement
+## Development
 
-Leaktight tourne entièrement sur l'offre gratuite de Cloudflare : Workers, D1 et Queues, avec Hono pour les pages et Better Auth pour les comptes. Le TypeScript est exécuté directement par Node.
+Leaktight runs entirely on Cloudflare's free plan: Workers, D1 and Queues, with Hono for the pages and Better Auth for accounts. TypeScript is run directly by Node.
 
-1. Crée une OAuth app GitHub (github.com/settings/developers) avec l'URL de callback `http://127.0.0.1:8787/api/auth/callback/github`.
-2. Copie `.dev.vars.example` en `.dev.vars` et remplis-le.
-3. Lance :
+1. Create a GitHub OAuth app (github.com/settings/developers) with the callback URL `http://127.0.0.1:8787/api/auth/callback/github`.
+2. Copy `.dev.vars.example` to `.dev.vars` and fill it in.
+3. Run:
 
 ```sh
-pnpm db:local   # crée ou met à jour la base D1 locale
+pnpm db:local   # create or update the local D1 database
 pnpm dev        # http://127.0.0.1:8787
-pnpm check      # tsc + Biome (zéro warning) + tests
+pnpm check      # tsc + Biome (zero warnings) + tests
 ```
