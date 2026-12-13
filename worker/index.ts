@@ -1,6 +1,11 @@
+import { Hono } from 'hono';
+import { csrf } from 'hono/csrf';
+import { secureHeaders } from 'hono/secure-headers';
 import { describeError } from '../src/http.ts';
 import { type Job, type JobQueue, runJob } from './jobs.ts';
+import { homePage, notFoundPage, reportPage } from './pages.ts';
 import { createScan, type D1Database, getScan } from './store.ts';
+import { STYLE } from './style.ts';
 import { parseScanTarget } from './target.ts';
 
 // ponytail: no accounts, no ownership proof, no rate limit yet. Local `wrangler dev` only;
@@ -18,55 +23,95 @@ interface QueueMessage {
   retry(): void;
 }
 
-const SCAN_PATH = /^\/api\/scans\/([0-9a-f-]{36})$/;
+const INVALID_URL =
+  "Cette adresse n'est pas testable. Colle l'adresse publique de ton app, en https (par exemple https://mon-app.fr).";
+const SCAN_ID = '{[0-9a-f-]{36}}';
 
-export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
-    const { pathname } = new URL(request.url);
-    if (request.method === 'POST' && pathname === '/api/scans') return startScan(request, env);
-    const id = SCAN_PATH.exec(pathname)?.[1];
-    if (request.method === 'GET' && id) return showScan(id, env);
-    return Response.json({ error: 'introuvable' }, { status: 404 });
-  },
+export const app = new Hono<{ Bindings: Env }>();
 
-  async queue(batch: { messages: readonly QueueMessage[] }, env: Env): Promise<void> {
-    // Arrow wrapper: Workers throws "Illegal invocation" when fetch is called as a method.
-    const deps = {
-      db: env.DB,
-      queue: env.SCAN_QUEUE,
-      http: (url: string, init?: RequestInit) => fetch(url, init),
-      now: Date.now,
-    };
-    for (const message of batch.messages) {
-      try {
-        await runJob(message.body, deps);
-        message.ack();
-      } catch (error) {
-        console.error(
-          `job ${message.body.kind} du scan ${message.body.scanId} : ${describeError(error)}`,
-        );
-        message.retry();
-      }
-    }
-  },
-};
+// Leaktight's own pages must pass Leaktight's own header check.
+app.use(
+  secureHeaders({
+    contentSecurityPolicy: {
+      defaultSrc: ["'self'"],
+      styleSrc: ["'self'"],
+      formAction: ["'self'"],
+      frameAncestors: ["'none'"],
+      baseUri: ["'none'"],
+    },
+  }),
+);
+app.use(csrf());
 
-async function startScan(request: Request, env: Env): Promise<Response> {
-  const body: unknown = await request.json().catch(() => undefined); // invalid JSON = invalid input, answered with 400 below
-  const input = typeof body === 'object' && body !== null && 'url' in body ? body.url : undefined;
-  const target = parseScanTarget(input, env.ALLOW_LOCAL_TARGETS === '1');
+app.get('/', (c) => c.html(homePage()));
+
+app.get('/style.css', (c) =>
+  c.body(STYLE, 200, {
+    'content-type': 'text/css; charset=utf-8',
+    'cache-control': 'public, max-age=300',
+  }),
+);
+
+app.post('/scans', async (c) => {
+  const { url } = await c.req.parseBody();
+  const target = parseScanTarget(url, c.env.ALLOW_LOCAL_TARGETS === '1');
   if (!target) {
-    return Response.json({ error: 'URL invalide : https://ton-app.com attendu' }, { status: 400 });
+    const typed = typeof url === 'string' ? url : '';
+    return c.html(homePage({ url: typed, error: INVALID_URL }), 400);
   }
+  return c.redirect(`/scans/${await startScan(c.env, target)}`, 303);
+});
+
+app.get(`/scans/:id${SCAN_ID}`, async (c) => {
+  const report = await getScan(c.env.DB, c.req.param('id'));
+  return report ? c.html(reportPage(report)) : c.html(notFoundPage(), 404);
+});
+
+app.post('/api/scans', async (c) => {
+  const body: unknown = await c.req.json().catch(() => undefined); // invalid JSON = invalid input, answered with 400 below
+  const input = typeof body === 'object' && body !== null && 'url' in body ? body.url : undefined;
+  const target = parseScanTarget(input, c.env.ALLOW_LOCAL_TARGETS === '1');
+  if (!target) return c.json({ error: INVALID_URL }, 400);
+  return c.json({ id: await startScan(c.env, target) }, 202);
+});
+
+app.get(`/api/scans/:id${SCAN_ID}`, async (c) => {
+  const report = await getScan(c.env.DB, c.req.param('id'));
+  return report ? c.json(report) : c.json({ error: 'scan introuvable' }, 404);
+});
+
+app.notFound((c) =>
+  c.req.path.startsWith('/api/')
+    ? c.json({ error: 'introuvable' }, 404)
+    : c.html(notFoundPage(), 404),
+);
+
+async function startScan(env: Env, target: string): Promise<string> {
   const id = crypto.randomUUID();
   await createScan(env.DB, id, target, Date.now());
   await env.SCAN_QUEUE.sendBatch([{ body: { scanId: id, kind: 'page' } }]);
-  return Response.json({ id }, { status: 202 });
+  return id;
 }
 
-async function showScan(id: string, env: Env): Promise<Response> {
-  const report = await getScan(env.DB, id);
-  return report
-    ? Response.json(report)
-    : Response.json({ error: 'scan introuvable' }, { status: 404 });
+async function queue(batch: { messages: readonly QueueMessage[] }, env: Env): Promise<void> {
+  // Arrow wrapper: Workers throws "Illegal invocation" when fetch is called as a method.
+  const deps = {
+    db: env.DB,
+    queue: env.SCAN_QUEUE,
+    http: (url: string, init?: RequestInit) => fetch(url, init),
+    now: Date.now,
+  };
+  for (const message of batch.messages) {
+    try {
+      await runJob(message.body, deps);
+      message.ack();
+    } catch (error) {
+      console.error(
+        `job ${message.body.kind} du scan ${message.body.scanId} : ${describeError(error)}`,
+      );
+      message.retry();
+    }
+  }
 }
+
+export default { fetch: app.fetch, queue };

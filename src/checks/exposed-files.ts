@@ -69,7 +69,7 @@ export function sourceMapFinding(count: number): Finding {
   return {
     id: 'exposed:sourcemap',
     severity: 'medium',
-    title: `Source maps publiques (${count} fichier(s))`,
+    title: `Source maps publiques (${count} fichier${count > 1 ? 's' : ''})`,
     detail: 'Elles permettent de reconstruire ton code source original, commentaires compris.',
     fix: 'Désactive-les en production (Vite : build.sourcemap = false) ou limite leur accès.',
   };

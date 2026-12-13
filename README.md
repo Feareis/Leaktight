@@ -17,18 +17,27 @@ Code de sortie : `2` si une faille critique ou élevée est trouvée (utilisable
 
 ## Ce qui est vérifié
 
-| Vérification | Comment |
-|---|---|
+| Vérification                      | Comment                                                                                                                                                                                                       |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Secrets dans le JavaScript public | Clés Stripe, OpenAI, Anthropic, AWS, GitHub, SendGrid, `service_role` / `sb_secret_` Supabase, clés privées. Les clés publiques par conception (anon Supabase, Firebase, `pk_` Stripe) ne sont pas signalées. |
-| Tables Supabase lisibles | Requête `HEAD` avec comptage : on sait combien de lignes sont lisibles sans en télécharger une seule. |
-| Fichiers exposés | `/.env`, `/.git/config`, source maps. Le contenu est vérifié, pas seulement le statut HTTP : les SPA répondent 200 partout. |
-| En-têtes de sécurité | HSTS, CSP, X-Content-Type-Options, protection contre l'intégration en iframe. |
+| Tables Supabase lisibles          | Requête `HEAD` avec comptage : on sait combien de lignes sont lisibles sans en télécharger une seule.                                                                                                         |
+| Fichiers exposés                  | `/.env`, `/.git/config`, source maps. Le contenu est vérifié, pas seulement le statut HTTP : les SPA répondent 200 partout.                                                                                   |
+| En-têtes de sécurité              | HSTS, CSP, X-Content-Type-Options, protection contre l'intégration en iframe.                                                                                                                                 |
 
 ## Limites connues
 
 - Une table lisible mais vide n'est pas signalée : distinguer « RLS bloque » de « table vide » demanderait d'écrire dans la base.
 - Les tables ne sont trouvées que via les appels `.from("…")` du JavaScript chargé (60 scripts au maximum).
-- Pas de protection SSRF : le CLI tourne sur ta machine. La future version web devra bloquer les IP privées.
+- Le CLI accepte n'importe quelle URL, y compris locale : il tourne sur ta machine. La version web, elle, n'accepte que des sites publics en https (`worker/target.ts`).
+
+## Version web (en cours)
+
+Conçue pour tenir dans l'offre gratuite de Cloudflare (Workers, D1, Queues) : voir [docs/PLAN.md](docs/PLAN.md). Pour l'essayer en local :
+
+```sh
+npm run db:local   # crée la base D1 locale
+npm run dev        # http://127.0.0.1:8787
+```
 
 ## Développement
 
