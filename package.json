@@ -12,7 +12,7 @@
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc",
     "lint": "biome check --error-on-warnings .",
-    "check": "npm run typecheck && npm run lint && npm test",
+    "check": "pnpm run typecheck && pnpm run lint && pnpm test",
     "dev": "wrangler dev",
     "db:local": "wrangler d1 migrations apply leaktight --local"
   },
@@ -24,5 +24,6 @@
   },
   "dependencies": {
     "hono": "^5.0.2"
-  }
+  },
+  "packageManager": "pnpm@12.25.1"
 }

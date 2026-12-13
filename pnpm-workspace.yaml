@@ -1,0 +1,16 @@
+allowBuilds:
+  esbuild: true # binaire natif utilisé par wrangler pour bundler le Worker
+  workerd: true # runtime Cloudflare de wrangler dev
+minimumReleaseAgeExclude:
+  - "@biomejs/biome@2.6.11"
+  - "@biomejs/cli-android-arm64@2.6.11"
+  - "@biomejs/cli-android-x64@2.6.11"
+  - "@biomejs/cli-darwin-arm64@2.6.11"
+  - "@biomejs/cli-darwin-x64@2.6.11"
+  - "@biomejs/cli-linux-arm64-musl@2.6.11"
+  - "@biomejs/cli-linux-arm64@2.6.11"
+  - "@biomejs/cli-linux-x64-musl@2.6.11"
+  - "@biomejs/cli-linux-x64@2.6.11"
+  - "@biomejs/cli-win32-arm64@2.6.11"
+  - "@biomejs/cli-win32-x64@2.6.11"
+  - hono@5.0.2

@@ -9,8 +9,8 @@ Scanner de sécurité pour les apps codées avec l'IA (Lovable, Bolt, Cursor, Cl
 Node 24 ou plus (le TypeScript est exécuté directement par Node).
 
 ```sh
-npm install
-npm run scan -- https://ton-app.com
+pnpm install
+pnpm scan https://ton-app.com
 ```
 
 Code de sortie : `2` si une faille critique ou élevée est trouvée (utilisable en CI), `1` si le scan est incomplet, `0` sinon.
@@ -35,12 +35,12 @@ Code de sortie : `2` si une faille critique ou élevée est trouvée (utilisable
 Conçue pour tenir dans l'offre gratuite de Cloudflare (Workers, D1, Queues) : voir [docs/PLAN.md](docs/PLAN.md). Pour l'essayer en local :
 
 ```sh
-npm run db:local   # crée la base D1 locale
-npm run dev        # http://127.0.0.1:8787
+pnpm db:local   # crée la base D1 locale
+pnpm dev        # http://127.0.0.1:8787
 ```
 
 ## Développement
 
 ```sh
-npm run check   # tsc + Biome (zéro warning) + tests
+pnpm check   # tsc + Biome (zéro warning) + tests
 ```

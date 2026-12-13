@@ -2,7 +2,7 @@ import { describeError } from './http.ts';
 import { exitCode, formatReport } from './report.ts';
 import { scan } from './scan.ts';
 
-const USAGE = 'Usage : npm run scan -- https://ton-app.com';
+const USAGE = 'Usage : pnpm scan https://ton-app.com';
 
 function parseTarget(argument: string | undefined): string | undefined {
   if (!argument || !URL.canParse(argument)) return undefined;
