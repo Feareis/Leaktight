@@ -32,7 +32,7 @@ Code de sortie : `2` si une faille critique ou élevée est trouvée (utilisable
 
 ## Version web (en cours)
 
-Conçue pour tenir dans l'offre gratuite de Cloudflare (Workers, D1, Queues) : voir [docs/PLAN.md](docs/PLAN.md).
+Conçue pour tenir dans l'offre gratuite de Cloudflare (Workers, D1, Queues).
 
 - Connexion avec GitHub (Better Auth). Un compte ne teste que les sites dont il a prouvé la propriété : balise meta, fichier `/.well-known/leaktight.txt` ou enregistrement DNS TXT.
 - 10 tests par compte et 200 au total sur 24 heures. Les rapports ne sont visibles que par leur auteur et sont effacés après 30 jours.
