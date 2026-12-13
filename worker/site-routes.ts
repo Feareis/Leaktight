@@ -11,6 +11,7 @@ import {
   MAX_SITES,
   proveOwnership,
   recordCheck,
+  removeSite,
 } from './sites.ts';
 import { INVALID_URL, parseScanTarget } from './target.ts';
 
@@ -59,6 +60,13 @@ export function siteRoutes(http: Http) {
     const sites = await listSites(c.env.DB, viewer.id);
     const failed = { origin: site.origin, problems: proof.problems };
     return c.html(sitesPage(viewer, sites, { failed }), 422);
+  });
+
+  routes.post('/sites/remove', requireViewer, async (c) => {
+    const viewer = c.get('viewer');
+    const { origin } = await c.req.parseBody();
+    const removed = typeof origin === 'string' && (await removeSite(c.env.DB, viewer.id, origin));
+    return removed ? c.redirect('/sites', 303) : c.html(notFoundPage(viewer), 404);
   });
 
   return routes;

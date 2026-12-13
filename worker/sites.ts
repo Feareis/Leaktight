@@ -35,6 +35,15 @@ export async function addSite(db: D1Database, userId: string, origin: string, no
     .run();
 }
 
+/** Forgets a site and its proof; re-adding it later needs a new proof. False if not this account's. */
+export async function removeSite(db: D1Database, userId: string, origin: string): Promise<boolean> {
+  const result = await db
+    .prepare('DELETE FROM sites WHERE user_id = ? AND origin = ?')
+    .bind(userId, origin)
+    .run();
+  return result.meta.changes > 0;
+}
+
 export async function listSites(db: D1Database, userId: string): Promise<Site[]> {
   const { results } = await db
     .prepare(

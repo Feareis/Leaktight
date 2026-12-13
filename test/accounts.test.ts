@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { getMigrations } from 'better-auth/db/migration';
 import { authOptions } from '../worker/auth.ts';
 import { createApp } from '../worker/index.ts';
-import { proveOwnership } from '../worker/sites.ts';
+import { addSite, listSites, proveOwnership, recordCheck } from '../worker/sites.ts';
 import { createScan, expireScans, getScan, markScanDone } from '../worker/store.ts';
 import { fakeHttp, signIn, testEnv } from './fixtures.ts';
 
@@ -120,4 +120,30 @@ test('le ménage clôt les tests bloqués et efface les rapports de plus de 30 j
   assert.match(interrupted?.errors[0] ?? '', /interrompu/);
   assert.equal((await getScan(db, fresh, null))?.status, 'running');
   assert.equal(await getScan(db, old, null), undefined);
+});
+
+test('retirer un site le sort de la liste et bloque ses tests', async () => {
+  const { env, db, sent } = testEnv();
+  const { userId, cookie } = await signIn(env);
+  const app = createApp(fakeHttp({}).http);
+  await addSite(db, userId, APP, 0);
+  await recordCheck(db, userId, APP, 0, true);
+  const removed = await app.request('/sites/remove', post({ origin: APP }, cookie), env);
+  assert.equal(removed.status, 303);
+  assert.equal(removed.headers.get('location'), '/sites');
+  assert.deepEqual(await listSites(db, userId), []);
+  const scan = await app.request('/scans', post({ url: APP }, cookie), env);
+  assert.equal(scan.status, 403);
+  assert.deepEqual(sent, []);
+});
+
+test("on ne peut pas retirer le site d'un autre compte", async () => {
+  const { env, db } = testEnv();
+  const alice = await signIn(env, 'alice@mon-app.fr');
+  const bob = await signIn(env, 'bob@ailleurs.fr');
+  await addSite(db, alice.userId, APP, 0);
+  const app = createApp(fakeHttp({}).http);
+  const response = await app.request('/sites/remove', post({ origin: APP }, bob.cookie), env);
+  assert.equal(response.status, 404);
+  assert.equal((await listSites(db, alice.userId)).length, 1);
 });

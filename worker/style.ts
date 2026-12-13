@@ -103,6 +103,7 @@ div.error p { margin: 0; }
 .site-item[data-state="pending"] { border-left-color: var(--bench-yellow); }
 .site-item h2 { overflow-wrap: anywhere; }
 .site-item form { margin-top: 1.25rem; }
+.site-item .remove { margin-top: 0.75rem; font-size: 0.9375rem; color: var(--ink-soft); }
 .state { color: var(--ink-soft); font-weight: 600; margin: 0 0 1rem; }
 .proofs dt { font-weight: 600; margin-top: 1rem; overflow-wrap: anywhere; }
 .proofs dd { margin: 0.375rem 0 0; }

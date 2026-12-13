@@ -144,6 +144,13 @@ export function sitesPage(viewer: Viewer, sites: Site[], form: SitesForm = {}): 
   );
 }
 
+function removeForm(site: Site): View {
+  return html`<form class="remove" method="post" action="/sites/remove">
+    <input type="hidden" name="origin" value="${site.origin}" />
+    <button class="link" type="submit">Retirer ce site</button>
+  </form>`;
+}
+
 function siteItem(site: Site, failed: SitesForm['failed']): View {
   if (site.verified) {
     return html`<li class="site-item" data-state="verified">
@@ -153,6 +160,7 @@ function siteItem(site: Site, failed: SitesForm['failed']): View {
         <input type="hidden" name="url" value="${site.origin}/" />
         <button class="action" type="submit">Lancer le test</button>
       </form>
+      ${removeForm(site)}
     </li>`;
   }
   const problems = failed?.origin === site.origin ? failed.problems : [];
@@ -180,6 +188,7 @@ function siteItem(site: Site, failed: SitesForm['failed']): View {
       <input type="hidden" name="origin" value="${site.origin}" />
       <button class="action" type="submit">Vérifier</button>
     </form>
+    ${removeForm(site)}
   </li>`;
 }
 
