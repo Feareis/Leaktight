@@ -5,12 +5,14 @@
   "compatibility_date": "2026-12-01",
   // Buffer is used by the scanner core (src/).
   "compatibility_flags": ["nodejs_compat"],
+  // Public address; .dev.vars overrides it for local dev. Secrets (BETTER_AUTH_SECRET,
+  // GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET) live in Cloudflare: `wrangler secret`.
+  "vars": { "BETTER_AUTH_URL": "https://leaktight.leaktight.workers.dev" },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "leaktight",
-      // Local only for now: replaced by the real id when the database is created (phase 4).
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "170b5637-c034-4639-bdb1-69d1b511bf85",
       "migrations_dir": "migrations"
     }
   ],
