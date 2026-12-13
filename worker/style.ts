@@ -126,6 +126,15 @@ code {
 .reports .verdict { font-weight: 600; }
 .reports .verdict[data-critical="true"] { color: var(--critical); }
 
+.danger { border: 2px dashed var(--critical); padding: 1.25rem 1.5rem; margin-top: 2rem; }
+.danger h2 { color: var(--critical); }
+.danger p { margin: 0.5rem 0 0; }
+.danger form { margin-top: 1.25rem; }
+.confirm { display: flex; gap: 0.625rem; align-items: flex-start; font-weight: 600; }
+.confirm input { width: 1.25rem; height: 1.25rem; margin: 0.15rem 0 0; accent-color: var(--critical); }
+.danger-action { background: var(--critical); color: #fff; border-color: var(--critical); margin-top: 1.25rem; }
+.danger-action:hover { background: #8f1c13; }
+
 @media (max-width: 30rem) {
   .bench-row { flex-direction: column; }
   .bench button { border-left: 0; border-top: 3px solid var(--ink); padding: 1rem; }

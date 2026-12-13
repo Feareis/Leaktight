@@ -276,3 +276,14 @@ export async function listScans(db: D1Database, owner: string): Promise<ScanSumm
     .all<ScanSummary>();
   return results;
 }
+
+/**
+ * Erases an account's sites and reports. The user row's ON DELETE CASCADE already does it on
+ * D1; erasure (GDPR art. 17) must not hinge on the foreign_keys pragma, hence this backstop.
+ */
+export async function deleteAccountData(db: D1Database, userId: string): Promise<void> {
+  await db.batch([
+    db.prepare('DELETE FROM scans WHERE user_id = ?').bind(userId),
+    db.prepare('DELETE FROM sites WHERE user_id = ?').bind(userId),
+  ]);
+}

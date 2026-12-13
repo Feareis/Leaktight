@@ -147,3 +147,70 @@ test("on ne peut pas retirer le site d'un autre compte", async () => {
   assert.equal(response.status, 404);
   assert.equal((await listSites(db, alice.userId)).length, 1);
 });
+
+const count = async (db: ReturnType<typeof testEnv>['db'], sql: string, id: string) =>
+  (await db.prepare(sql).bind(id).first<{ n: number }>())?.n;
+
+test('la page compte demande de cocher une confirmation avant de supprimer', async () => {
+  const { env } = testEnv();
+  const { userId, cookie } = await signIn(env);
+  const app = createApp(fakeHttp({}).http);
+  const page = await (await app.request('/compte', { headers: { cookie } }, env)).text();
+  assert.match(page, /action="\/compte\/supprimer"/);
+  assert.match(page, /type="checkbox"[^>]*name="confirm"/);
+  const unconfirmed = await app.request('/compte/supprimer', post({}, cookie), env);
+  assert.equal(unconfirmed.status, 400);
+  assert.equal(await count(env.DB, 'SELECT COUNT(*) AS n FROM "user" WHERE id = ?', userId), 1);
+});
+
+test('supprimer son compte efface la session, les sites et les rapports, et rien chez les autres', async () => {
+  const { env, db } = testEnv();
+  const alice = await signIn(env, 'alice@mon-app.fr');
+  const bob = await signIn(env, 'bob@ailleurs.fr');
+  await addSite(db, alice.userId, APP, 0);
+  await addSite(db, bob.userId, 'https://ailleurs.fr', 0);
+  await createScan(db, '00000000-0000-4000-8000-000000000001', `${APP}/`, 0, alice.userId);
+  await createScan(
+    db,
+    '00000000-0000-4000-8000-000000000002',
+    'https://ailleurs.fr/',
+    0,
+    bob.userId,
+  );
+  const app = createApp(fakeHttp({}).http);
+
+  const response = await app.request(
+    '/compte/supprimer',
+    post({ confirm: 'oui' }, alice.cookie),
+    env,
+  );
+  assert.equal(response.status, 303);
+  assert.equal(response.headers.get('location'), '/');
+  for (const sql of [
+    'SELECT COUNT(*) AS n FROM "user" WHERE id = ?',
+    'SELECT COUNT(*) AS n FROM session WHERE "userId" = ?',
+    'SELECT COUNT(*) AS n FROM account WHERE "userId" = ?',
+    'SELECT COUNT(*) AS n FROM sites WHERE user_id = ?',
+    'SELECT COUNT(*) AS n FROM scans WHERE user_id = ?',
+  ]) {
+    assert.equal(await count(db, sql, alice.userId), 0, sql);
+  }
+  const gone = await app.request('/sites', { headers: { cookie: alice.cookie } }, env);
+  assert.equal(gone.headers.get('location'), '/');
+  assert.equal(await count(db, 'SELECT COUNT(*) AS n FROM sites WHERE user_id = ?', bob.userId), 1);
+  assert.equal(await count(db, 'SELECT COUNT(*) AS n FROM scans WHERE user_id = ?', bob.userId), 1);
+});
+
+test('une session trop ancienne doit se reconnecter avant de supprimer le compte', async () => {
+  const { env, db } = testEnv();
+  const { userId, cookie } = await signIn(env);
+  await db
+    .prepare('UPDATE session SET "createdAt" = ? WHERE "userId" = ?')
+    .bind(new Date(Date.now() - 2 * DAY).toISOString(), userId)
+    .run();
+  const app = createApp(fakeHttp({}).http);
+  const response = await app.request('/compte/supprimer', post({ confirm: 'oui' }, cookie), env);
+  assert.equal(response.status, 403);
+  assert.match(await response.text(), /reconnecte-toi/);
+  assert.equal(await count(db, 'SELECT COUNT(*) AS n FROM "user" WHERE id = ?', userId), 1);
+});

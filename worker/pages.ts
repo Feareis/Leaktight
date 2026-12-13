@@ -42,7 +42,7 @@ function layout(title: string, body: View, { viewer, refresh = false }: LayoutOp
 
 function account(viewer: Viewer): View {
   return html`<nav class="account" aria-label="Compte">
-    <span class="who">${viewer.name}</span>
+    <a class="who" href="/compte">${viewer.name}</a>
     <a href="/sites">Mes sites</a>
     <a href="/rapports">Mes rapports</a>
     <form method="post" action="/logout"><button class="link" type="submit">Se déconnecter</button></form>
@@ -278,6 +278,35 @@ function incomplete(errors: string[]): View {
     <p>Ces parties du test n'ont pas pu aller au bout :</p>
     <ul>${errors.map((error) => html`<li>${error}</li>`)}</ul>
   </section>`;
+}
+
+export function accountPage(viewer: Viewer, error?: string): View {
+  return layout(
+    'Mon compte : Leaktight',
+    html`<h1>Mon compte</h1>
+      <p class="lede">Connecté avec GitHub en tant que <strong>${viewer.name}</strong>.</p>
+      <section class="danger" aria-labelledby="delete-title">
+        <h2 id="delete-title">Supprimer mon compte</h2>
+        <p>
+          Ton compte, tes sites et tous tes rapports sont effacés tout de suite, définitivement.
+          Tu pourras ensuite retirer de tes sites les preuves de propriété publiées.
+        </p>
+        <p>
+          L'autorisation donnée à Leaktight reste listée sur GitHub : tu peux la révoquer dans
+          Settings, Applications, Authorized OAuth Apps.
+        </p>
+        <form method="post" action="/compte/supprimer">
+          <label class="confirm">
+            <input type="checkbox" name="confirm" value="oui" required
+              ${error ? html`aria-invalid="true" aria-describedby="delete-error"` : ''} />
+            Je comprends que la suppression est définitive.
+          </label>
+          ${error ? html`<p class="error" id="delete-error">${error}</p>` : ''}
+          <button class="action danger-action" type="submit">Supprimer mon compte</button>
+        </form>
+      </section>`,
+    { viewer },
+  );
 }
 
 export function notFoundPage(viewer?: Viewer): View {

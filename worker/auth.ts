@@ -1,7 +1,10 @@
 import { type BetterAuthOptions, betterAuth } from 'better-auth';
+import { APIError } from 'better-auth/api';
 import { Hono } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import type { AppEnv, Env, Viewer } from './env.ts';
+import { accountPage } from './pages.ts';
+import { deleteAccountData } from './store.ts';
 
 export function authOptions(env: Env) {
   return {
@@ -13,6 +16,8 @@ export function authOptions(env: Env) {
     },
     // Leaktight never calls GitHub after sign-in: the token is only kept encrypted.
     account: { encryptOAuthTokens: true },
+    // Right to erasure: an account can delete itself (worker/auth.ts, POST /compte/supprimer).
+    user: { deleteUser: { enabled: true } },
     // GDPR data minimisation: an IP per session is personal data Leaktight has no use for.
     advanced: { ipAddress: { disableIpTracking: true } },
   } satisfies BetterAuthOptions;
@@ -67,3 +72,29 @@ authRoutes.post('/logout', async (c) => {
 });
 
 authRoutes.get('/api/auth/callback/github', (c) => createAuth(c.env).handler(c.req.raw));
+
+authRoutes.get('/compte', requireViewer, (c) => c.html(accountPage(c.get('viewer'))));
+
+authRoutes.post('/compte/supprimer', requireViewer, async (c) => {
+  const viewer = c.get('viewer');
+  const { confirm } = await c.req.parseBody();
+  if (confirm !== 'oui') {
+    return c.html(accountPage(viewer, 'Coche la case pour confirmer la suppression.'), 400);
+  }
+  let authHeaders: Headers;
+  try {
+    // Better Auth deletes the user, its sessions and GitHub link, and clears the cookie.
+    ({ headers: authHeaders } = await createAuth(c.env).api.deleteUser({
+      body: {},
+      headers: c.req.raw.headers,
+      returnHeaders: true,
+    }));
+  } catch (error) {
+    // Better Auth refuses when the session is too old to prove it is really the owner.
+    if (!(error instanceof APIError)) throw error;
+    const retry = 'Pour supprimer ton compte, déconnecte-toi, reconnecte-toi, puis recommence.';
+    return c.html(accountPage(viewer, retry), 403);
+  }
+  await deleteAccountData(c.env.DB, viewer.id);
+  return redirectWithCookies('/', authHeaders);
+});
