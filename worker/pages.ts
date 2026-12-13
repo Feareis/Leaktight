@@ -217,7 +217,7 @@ export function reportsPage(viewer: Viewer, scans: ScanSummary[]): View {
               <a href="/scans/${scan.id}">
                 <strong>${scan.target}</strong>
                 <span class="when">${DATE.format(scan.createdAt)}</span>
-                <span class="verdict" data-critical="${scan.critical > 0}">${summary(scan)}</span>
+                <span class="verdict" data-critical="${scan.critical > 0 ? 'true' : 'false'}">${summary(scan)}</span>
               </a>
             </li>`,
           )}

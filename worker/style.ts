@@ -78,7 +78,8 @@ a:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 .again { margin-top: 2.5rem; font-weight: 600; }
 
 .site { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
-.account { display: flex; align-items: center; gap: 1.25rem; font-weight: 600; }
+.account { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; font-weight: 600; }
+.account > * { white-space: nowrap; }
 .account .who { color: var(--ink-soft); font-weight: 400; }
 .account form { margin: 0; }
 .link { border: 0; background: none; padding: 0; font: inherit; color: var(--ink); text-decoration: underline; cursor: pointer; }
